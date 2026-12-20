@@ -106,6 +106,9 @@ k6-results*.json
 *.tmp
 *.bak
 
+### Local Agent Gate Workdir ###
+.work/
+
 ### Operating System ###
 .DS_Store
 .DS_Store?

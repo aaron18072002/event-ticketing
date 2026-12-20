@@ -1,11 +1,11 @@
 # 🎟️ System Design & Roadmap Application: `event-ticketing`
 
-> Tài liệu này tập trung **System Design thực chiến** và cách áp dụng 3 roadmap vào dự án **`event-ticketing`**:
+> Tài liệu này tập trung **System Design thực chiến** và cách áp dụng 4 roadmap vào dự án **`event-ticketing` — hệ thống đặt vé rạp chiếu phim (Cinema / Movie Ticketing)**:
 > [backend_roadmap.md](./backend_roadmap.md) · [sql_roadmap.md](./sql_roadmap.md) · [devops_roadmap.md](./devops_roadmap.md) · [git_roadmap.md](./git_roadmap.md).
 >
 > **Kiến trúc mục tiêu:** **API Gateway + Eureka Server + 4 Services độc lập (`identity`, `event`, `booking`, `notification`) kết nối async với nhau qua Message Queue (RabbitMQ)**. Kiểm thử/demo bằng **Swagger UI · Postman/Bruno · `curl` · Testcontainers · `k6`**.
 >
-> **Nghiệp vụ tiến hóa:** **General Admission** *(hạng vé/quota ở `v1–v2`)* ➔ **Reserved Seating** *(sơ đồ ghế, giữ ghế TTL, Late Payment)* + **QR Ticket & Atomic Check-in** *(ở `v3–v5`)*.
+> **Ánh xạ nghiệp vụ rạp chiếu phim vào 4 modules:** `event-service` quản lý **rạp (`cinemas`), phòng chiếu (`screens`), sơ đồ ghế (Standard / VIP / Couple), phim (`movies`) và suất chiếu (`showtimes`)** · `booking-service` quản lý giữ ghế có TTL, đặt vé suất chiếu, thanh toán/Late Payment & soát vé QR tại cửa phòng chiếu. *(Bản `v1–v2` khởi đầu đơn giản theo số lượng ghế trống mỗi suất chiếu; `v3–v5` lên full sơ đồ ghế Reserved Seating + QR Check-in.)*
 
 ---
 
@@ -64,7 +64,7 @@ flowchart TB
 | Service | Bảng sở hữu | Events phát ra (`Outbox ➔ MQ`) | Events tiêu thụ (Async) | Dữ liệu bản sao (Local Projection) |
 | :--- | :--- | :--- | :--- | :--- |
 | **`identity-service`** | `users`, `roles`, `user_roles`, `refresh_tokens`, `outbox_events` | `identity.user.registered`, `identity.password.reset_requested` | — | — |
-| **`event-service`** | `venues`, `events`, `event_schedules`, `ticket_tiers`, `seat_sections`, `seats`, `event_seats`, `outbox_events` | `event.published`, `event.tier.updated`, `event.seat_map.created`, `event.cancelled`, `event.schedule_changed` | `booking.confirmed` *(cập nhật thống kê bán)*, `booking.expired`, `booking.refunded` *(chỉ nếu giữ read-view tổng hợp)* | — |
+| **`event-service`** | `venues` *(rạp/phòng chiếu)*, `events` *(phim/suất chiếu)*, `event_schedules`, `ticket_tiers` *(loại ghế Standard/VIP/Couple)*, `seat_sections`, `seats`, `event_seats` *(ghế theo suất chiếu)*, `outbox_events` | `event.published`, `event.tier.updated`, `event.seat_map.created`, `event.cancelled`, `event.schedule_changed` | `booking.confirmed` *(cập nhật thống kê bán)*, `booking.expired`, `booking.refunded` *(chỉ nếu giữ read-view tổng hợp)* | — |
 | **`booking-service`** | `bookings`, `booking_items`, `seat_holds`, `seat_inventory`, `event_snapshot`, `payments`, `payment_events`, `tickets`, `idempotency_keys`, `outbox_events`, `processed_messages` | `booking.created`, `booking.confirmed`, `booking.expired`, `booking.cancelled`, `booking.refunded`, `booking.late_payment_detected`, `ticket.issued` | `event.published`, `event.tier.updated`, `event.seat_map.created` *(khởi tạo tồn vé/ghế local)*, `event.cancelled` *(hủy & hoàn tiền hàng loạt)* | **`event_snapshot`** (tên, khung giờ bán, giá vé) + **`seat_inventory`** (trạng thái `AVAILABLE/HELD/SOLD` của từng ghế/quota GA) |
 | **`notification-service`** | `notification_templates`, `notification_logs`, `user_contact_projection`, `processed_messages` | `notification.delivery_failed` *(tùy chọn)* | `identity.*`, `event.cancelled`, `event.schedule_changed`, `booking.confirmed`, `booking.expired`, `booking.refunded`, `ticket.issued` | **`user_contact_projection`** (email, tên hiển thị cập nhật từ `identity.*`) |
 
@@ -217,17 +217,18 @@ stateDiagram-v2
 
 | Git Tag | Triển khai chính (BE + SQL + DevOps) | Kiểm chứng (Definition of Done) |
 | :--- | :--- | :--- |
-| **`v1.0-core-cli`** | 4 package (`identity`, `event`, `booking`, `notification`), schema 3NF trên DBeaver, JDBC thuần, `BigDecimal`/`TIMESTAMPTZ`, GA State Machine | Unit Test tiền tệ & State Machine; `0` SQL Injection / leak |
+| **`v1.0-core-cli`** | 4 package (`identity`, `event`, `booking`, `notification`), schema 3NF trên DBeaver, JDBC thuần, `BigDecimal`/`TIMESTAMPTZ`, Showtime Booking State Machine | Unit Test tiền tệ & State Machine; `0` SQL Injection / leak |
 | **`v2.0-rest-jpa`** | Multi-module Spring Boot REST API, Flyway, DTO/MapStruct, RFC 7807, OpenAPI, Index + `EXPLAIN (ANALYZE, BUFFERS)` | Slice tests trên PG thật; **`0 N+1 Query`**; có ảnh/log `EXPLAIN` trước/sau |
 | **`v3.0-microservices-mq`** | Tách **4 services + Eureka Server + API Gateway**, Database-per-Service, **RabbitMQ Outbox (`SKIP LOCKED`) + Bucketed Retry + DLQ + Idempotent Consumer**, JWT + Refresh Rotation + IDOR, **Reserved Seating + Hold TTL**, Payment Webhook + Late Payment, QR Check-in, ShedLock | 200 luồng tranh 5 ghế (`0 double-booking`, `0 deadlock`); tắt RabbitMQ 60s vẫn **`0 lost event`**; tắt `event-service` mà `booking-service` vẫn giữ ghế được từ local projection! |
 | **`v4.0-devops-observability`** | Multi-stage non-root Dockerfiles, Compose trọn bộ (+ Eureka, Gateway, PG, Redis, RabbitMQ, **WireMock Payment**), GitHub Actions + Testcontainers + Trivy, Timeout/CB/Bulkhead, K8s probes + graceful shutdown, **Expand-and-Contract**, Grafana + Prometheus + Loki + Tempo (`traceparent` xuyên Gateway ➔ Service ➔ MQ) | Restart pod `502 = 0`; WireMock lỗi không sập `event`/`booking`; truy vết 1 booking xuyên suốt mọi service < 5 phút |
 | **`v5.0-flash-sale-scale`** | Multi-instance sau Gateway/Eureka (2–3 replicas `booking-service`), PG Primary + Read Replica (*Read-your-own-writes*), PgBouncer, `UUIDv7`/`TSID` + Keyset Pagination, Partition `outbox_events`/`notification_logs`, **Virtual Waiting Room (Redis `ZSet`)**, `k6` Flash Sale Stress Test | Báo cáo `k6` trước/sau đạt SLO (`0 overselling`, `p99 < 250ms`); tối thiểu **2 ADR** trong `docs/adr/` |
 
-### Back-of-the-Envelope Example: Concert Flash Sale (50k Seats / 200k Users)
+### Back-of-the-Envelope Example: Blockbuster Movie Premiere Flash Sale (100k Seats / 200k Users)
+* **Kịch bản:** Mở bán đồng loạt vé suất chiếu sớm phim bom tấn (vd **500 suất chiếu × 200 ghế = 100,000 ghế**), **200,000 users** đổ vào chọn ghế giờ vàng tối cuối tuần.
 * **Read Peak:** 200k user F5 mỗi 10s ≈ **20,000 RPS** ➔ **Redis Cache / snapshot JSON mỗi 1–2s** ở `event-service` + Gateway cache header ngắn *(không cho 20k RPS chạm DB!)*.
-* **Write Peak:** Nếu thả tự do, 50k hold dồn 10s (~**5,000 RPS write**) vào 1 `event_id` nóng ➔ **Virtual Waiting Room** ở Gateway/Redis `ZSet` cấp admission token thả đều **500–1,000 user/s** vào `booking-service`.
-* **Redis RAM:** 50k ghế (~1 MB dạng Hash/Bitmap) + 200k waiting room (~20 MB) + rate limit/jti vài chục MB ➔ nút thắt là **hot-key / CPU**, không phải RAM!
-* **PostgreSQL 3 năm** *(500 event/năm × 5k vé = 2.5M vé/năm)*: ~**7.5M `tickets`**, **~3M `bookings`**, **~15M `notification_logs`**, **30M+ `outbox_events`** *(nếu không dọn!)* ≈ **30–50 GB** data/index nóng ➔ **Range Partition + job archive/drop outbox** + autovacuum mạnh cho bảng `seat_inventory` & `outbox_events`.
+* **Write Peak:** Nếu thả tự do, 50k hold dồn 10s (~**5,000 RPS write**) vào các suất chiếu hot ➔ **Virtual Waiting Room** ở Gateway/Redis `ZSet` cấp admission token thả đều **500–1,000 user/s** vào `booking-service`.
+* **Redis RAM:** 100k ghế (~2 MB dạng Hash/Bitmap) + 200k waiting room (~20 MB) + rate limit/jti vài chục MB ➔ nút thắt là **hot-key / CPU**, không phải RAM!
+* **PostgreSQL 3 năm** *(giả định chuỗi rạp 100 suất/ngày × TB 80 vé = ~2.9M vé/năm)*: ~**8.7M `tickets`**, **~4M `bookings`**, **~18M `notification_logs`**, **35M+ `outbox_events`** *(nếu không dọn!)* ≈ **35–55 GB** data/index nóng ➔ **Range Partition + job archive/drop outbox** + autovacuum mạnh cho bảng `seat_inventory` & `outbox_events`.
 * **RabbitMQ vs Kafka:** Giữ **RabbitMQ** cho event liên service (`booking` / `event` / `notification`), retry/DLQ; chỉ thêm **Kafka** nếu cần analytics/clickstream quy mô lớn hoặc replay lịch sử nhiều ngày.
 * **CAP / PACELC:** Giữ ghế / Payment / Check-in chọn **CP**; Đồng bộ `event` ➔ `booking`, catalog, search, notification chọn **AP (Eventual Consistency)**.
 * **SLO & DR:** `booking-service` availability ≥ `99.95%`, `p99 < 250ms`, **`0 overselling`**; có backup + diễn tập restore định kỳ (`RPO`/`RTO`).
@@ -244,7 +245,7 @@ event-ticketing/
 │   ├── api-gateway/                      # API Gateway (routing, JWT verify, edge rate limit)
 │   ├── common-contracts/                 # Event payload contracts, ProblemDetail, UUIDv7 (KHÔNG nhét logic/entity!)
 │   ├── identity-service/                 # Auth, users, roles, refresh_tokens, outbox
-│   ├── event-service/                    # Venues, events, tiers, seat maps, outbox
+│   ├── event-service/                    # Cinemas, screens, movies, showtimes, seat maps, outbox
 │   ├── booking-service/                  # event_snapshot, seat_inventory, holds, payment port, QR tickets, outbox
 │   └── notification-service/             # Templates, delivery logs, user_contact_projection, MQ consumers
 ├── infra/
