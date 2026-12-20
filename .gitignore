@@ -1,0 +1,120 @@
+# =====================================================================
+# event-ticketing root .gitignore
+# Supports multiple independent Spring Boot projects inside backend/*/
+# =====================================================================
+
+### Maven (works across all nested projects inside backend/*/) ###
+**/target/
+!**/src/main/**/target/
+!**/src/test/**/target/
+**/pom.xml.tag
+**/pom.xml.releaseBackup
+**/pom.xml.versionsBackup
+**/pom.xml.next
+**/release.properties
+**/dependency-reduced-pom.xml
+**/buildNumber.properties
+**/.mvn/timing.properties
+**/.mvn/wrapper/maven-wrapper.jar
+!**/mvnw
+!**/mvnw.cmd
+!**/.mvn/wrapper/maven-wrapper.properties
+
+### Gradle (if any subproject uses Gradle) ###
+**/.gradle/
+**/build/
+!**/src/main/**/build/
+!**/src/test/**/build/
+**/gradle-app.setting
+!**/gradle/wrapper/gradle-wrapper.jar
+!**/gradle/wrapper/gradle-wrapper.properties
+!**/gradlew
+!**/gradlew.bat
+
+### Java / JVM / Runtime Artifacts & Dumps ###
+*.class
+*.jar
+*.war
+*.ear
+*.nar
+!**/gradle/wrapper/gradle-wrapper.jar
+hs_err_pid*
+replay_pid*
+*.hprof
+*.jfr
+*.log
+**/logs/
+
+### Spring Boot Local Config & Secrets ###
+.env
+.env.*
+!.env.example
+!.env.template
+**/application-local.yml
+**/application-local.yaml
+**/application-local.properties
+**/application-secret*.yml
+**/application-secret*.yaml
+**/application-secret*.properties
+*.pem
+*.key
+*.p12
+*.jks
+*.keystore
+*.truststore
+
+### IntelliJ IDEA ###
+.idea/
+*.iws
+*.iml
+*.ipr
+**/out/
+!**/src/main/**/out/
+!**/src/test/**/out/
+
+### Eclipse / STS ###
+.apt_generated
+.apt_generated_tests
+.classpath
+.factorypath
+.project
+.settings/
+.springBeans
+.sts4-cache
+**/bin/
+!**/src/main/**/bin/
+!**/src/test/**/bin/
+
+### VS Code ###
+**/.vscode/*
+!**/.vscode/extensions.json
+
+### DBeaver / Local DB / Infra / DevOps ###
+.dbeaver/
+**/pgdata/
+**/data/postgres/
+**/data/redis/
+**/data/rabbitmq/
+docker-compose.override.yml
+docker-compose.local.yml
+**/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+k6-results*.json
+*.tmp
+*.bak
+
+### Operating System ###
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+*.swp
+*.swo
+*~
